@@ -1,0 +1,37 @@
+{
+  "name": "msg2duel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "梦三国2 约战大厅 · 房主维护人数与约战码，支持 iPhone 主屏幕",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler dev --ip 127.0.0.1 --port 5187",
+    "check": "tsc --noEmit",
+    "test": "node tests/rules.mjs && node tests/rooms.mjs http://127.0.0.1:5187",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:remote": "node scripts/target.mjs && wrangler d1 migrations apply DB --remote --config wrangler.local.json",
+    "deploy": "npm run check && npm run build && node scripts/target.mjs && wrangler deploy --config wrangler.local.json",
+    "offline": "node scripts/standalone.mjs"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "1.1.23",
+    "drizzle-orm": "0.45.2",
+    "lucide-react": "1.31.0",
+    "qrcode.react": "4.2.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260515.1",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.28.0",
+    "typescript": "5.9.3",
+    "wrangler": "4.176.0"
+  }
+}

@@ -1,0 +1,135 @@
+// Run against the local preview only. --expiry includes a real five-minute wait.
+import assert from "node:assert/strict";
+const url = new URL(process.argv[2] ?? "http://127.0.0.1:5187");
+assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+const endpoint = new URL("/api/rooms", url);
+function browser() {
+  let cookie = "";
+  return async (input, expected = 200) => {
+    const res = await fetch(endpoint, {
+      method: input ? "POST" : "GET",
+      headers: {cookie, "Content-Type":"application/json"},
+      ...(input && {body:JSON.stringify(input)})
+    });
+    const text = await res.text();
+    assert.equal(res.status, expected, String(res.status)+" "+text.slice(0,400));
+    const set = res.headers.get("set-cookie");
+    if(set) cookie = set.split(";")[0];
+    return JSON.parse(text);
+  }
+}
+const a=browser(), b=browser();
+await Promise.all([a(),b()]);
+const label = crypto.randomUUID().slice(0,7);
+const code = "00" + label;
+const create = (code, yy) => ({action:"create",code,yy});
+await a(create("    "),400);
+await b(create("x".repeat(65)),400);
+const first = await a(create(" "+code+" "));
+assert.equal(first.room.code,code);
+assert.equal(first.room.yy,"");
+assert.equal(first.room.expiresAt - first.room.createdAt,300000);
+assert.equal(first.room.heat,0);
+assert.equal(first.room.players,1);
+assert.equal(first.room.mine,true);
+const id=first.room.id;
+assert.equal((await a()).rooms.find(r=>r.id===id).mine,true);
+const seen = (await b()).rooms.find(r=>r.id===id);
+assert.equal(seen.mine,false);
+assert.ok(!("host" in seen));
+await b(create(code,"123"),409);
+await b({action:"renew",id},403);
+await b({action:"close",id},403);
+const adjust=(delta)=>({action:"players",id,delta});
+const setChannel=(yy)=>({action:"channel",id,yy});
+await b(adjust(1),403);
+await b(setChannel("92830"),403);
+await a(adjust(0),400);
+await a(adjust(0.5),400);
+await a(adjust(1000),400);
+assert.equal((await a(adjust(-1))).room.players,1);
+await Promise.all(Array.from({length:12},()=>a(adjust(1))));
+assert.equal((await b()).rooms.find(r=>r.id===id).players,10);
+const changed=await a(adjust(-2));
+assert.equal(changed.room.players,8);
+assert.equal(changed.room.heat,0);
+assert.equal(changed.room.expiresAt, first.room.expiresAt);
+assert.equal((await a(setChannel(" 006510 "))).room.yy,"006510");
+assert.equal((await a(setChannel(""))).room.yy,"");
+assert.equal((await a(setChannel("777002"))).room.expiresAt,first.room.expiresAt);
+const fresh=(await b()).rooms.find(r=>r.id===id);
+assert.equal(fresh.yy,"777002");
+assert.equal(fresh.players,8);
+console.log("Passed. Owner-only +/- buttons and channel edits, bounds, independent timers, updated YY visible to guests.");
+const second = (await b(create("B"+code,"008895"))).room;
+assert.equal(second.yy,"008895");
+const count = 16;
+await Promise.all(Array.from({length:count},()=>b({action:"hit",id})));
+const third = (await a(create("C"+code))).room;
+const tap=await b({action:"hit",id:third.id});
+assert.equal(tap.heat,1);
+const all = (await b()).rooms.filter(r=>[id,second.id,third.id].includes(r.id));
+assert.deepEqual(all.map(r=>r.heat), [count,1,0]);
+assert.equal(all[0].players,8);
+console.log("Passed. Two independent visitors, ownership, clicks on multiple rooms, concurrent heat increments and sorting.");
+const renewed=await a({action:"renew",id});
+assert.ok(renewed.room.expiresAt>first.room.expiresAt);
+assert.ok(renewed.room.expiresAt <= renewed.now+300000 && renewed.room.expiresAt > renewed.now+295000);
+assert.equal(renewed.room.heat, count);
+await a({action:"close",id:third.id});
+await b({action:"hit",id:third.id},410);
+assert.equal((await a()).recent.find(r=>r.id===third.id).closed,true);
+assert.ok(!(await b()).recent.some(r=>r.id===third.id));
+const restore={action:"restore",id:third.id};
+await b(restore,410);
+await a({...restore,code:"Changed"},400);
+await a({...restore,players:11},400);
+const occupied=await b(create(third.code));
+await a(restore,409);
+await b({action:"close",id:occupied.room.id});
+const recovered=(await a({...restore,players:7,yy:"02197"})).room;
+assert.equal(recovered.code,third.code);
+assert.equal(recovered.players,7);
+assert.equal(recovered.yy,"02197");
+assert.equal(recovered.expiresAt-recovered.createdAt,300000);
+assert.equal(recovered.heat,0);
+assert.equal(recovered.mine,true);
+assert.equal(recovered.closed,false);
+assert.notEqual(recovered.id,third.id);
+assert.ok(!(await a()).recent.some(r=>r.id===third.id));
+await a(restore,410);
+await a({action:"close",id:recovered.id});
+const again=(await a({action:"restore",id:recovered.id})).room;
+assert.equal(again.players,7);
+assert.equal(again.yy,"02197");
+await a({action:"close",id:again.id});
+console.log("Passed. Recovery archive is private. Code lock, active-code conflict, fresh id, edited and unedited settings.");
+await b({action:"close",id:second.id});
+assert.ok(!(await b()).rooms.some(r=>r.id===second.id));
+console.log("Passed. Time resets to 05:00 without stacking, manual close removes a room, closed clicks rejected.");
+if (process.argv.includes("--expiry")) {
+  const ms = renewed.room.expiresAt - renewed.now;
+  console.log("Waiting for real expiry at",new Date(renewed.room.expiresAt).toISOString());
+  await new Promise(r=>setTimeout(r,ms+1400));
+  assert.ok(!(await a()).rooms.some(r=>r.id===id));
+  await b({action:"hit",id},410);
+  await a({action:"renew",id},410);
+  await a(adjust(1),410);
+  await a(setChannel("62888"),410);
+  assert.ok((await a()).recent.some(r=>r.id===id && !r.closed));
+  assert.ok(!(await b()).recent.some(r=>r.id===id));
+  const restored=(await a({action:"restore",id})).room;
+  assert.equal(restored.code,code);
+  assert.equal(restored.yy,"777002");
+  assert.equal(restored.players,8);
+  assert.equal(restored.heat,0);
+  await a({action:"close",id:restored.id});
+  const recreated = (await b(create(code))).room;
+  assert.notEqual(recreated.id,id);
+  assert.equal(recreated.heat,0);
+  await a({action:"close",id},410);
+  await b({action:"close",id:recreated.id});
+  console.log("Passed. Real expiry, stale updates rejected, room code is reusable with a fresh id, heat and host.");
+} else {
+  await a({action:"close",id});
+}

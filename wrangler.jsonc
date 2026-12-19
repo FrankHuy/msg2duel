@@ -1,0 +1,17 @@
+{
+  "name": "msg2duel",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "msg2duel-rooms",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
