@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { canRecover,clockLabel,examples,invalidFields,LIFETIME,ranked,RECOVERY_WINDOW } from "../lib/rooms.ts";
+import { canRecover,clockLabel,examples,invalidFields,LIFETIME,ranked,RECOVERY_WINDOW,ROOM_TYPES,sameRoomCode } from "../lib/rooms.ts";
 const now=Date.now();
 assert.equal(clockLabel(LIFETIME),"05:00");
 assert.equal(clockLabel(1),"00:01");
@@ -11,6 +11,14 @@ assert.ok(!canRecover({mine:false,expiresAt:now-1},now));
 assert.ok(!canRecover({mine:true,expiresAt:now+1},now));
 assert.ok(invalidFields("  ",""));
 assert.equal(invalidFields("001928",""),"");
+for(const code of ["0000","0368","9999"])assert.equal(invalidFields(code,"","match"),"");
+for(const code of ["","12345","123","3.01","１２３４","00\n01","1e03","12a4"])assert.match(invalidFields(code,"","match"),/4 位数字/);
+assert.equal(ROOM_TYPES.match.limit,5);
+assert.equal(ROOM_TYPES.duel.limit,10);
+assert.equal(sameRoomCode({kind:"match",code:"0368"},{kind:"duel",code:"0368"}),false);
+const parties=examples(now,"match");
+assert.ok(parties.length>1 && parties.every(r=>r.kind==="match" && /^[0-9]{4}$/.test(r.code) && r.players>0 && r.players<=5));
+assert.equal(ranked(parties,"players")[0].players,5);
 const sample=examples(now);
 assert.equal(sample.length,9);
 for(const mode of ["hot","players","new"]){

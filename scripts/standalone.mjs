@@ -15,7 +15,7 @@ const {outputFiles}=await build({
   jsx:"automatic",target:["es2020","safari15"],define:{"process.env.NODE_ENV":'"production"'}
 });
 const js=outputFiles[0].text.replace(/<\/script/ig,"<\\/script");
-let css=(await Promise.all(["base","panels","responsive"].map(name=>readFile("app/"+name+".css","utf8")))).join("\n");
+let css=(await Promise.all(["base","panels","responsive","modes"].map(name=>readFile("app/"+name+".css","utf8")))).join("\n");
 const assets={"favicon.svg":"image/svg+xml","mashan.woff2":"font/woff2","generals.webp":"image/webp","moonlit-fortress.webp":"image/webp"};
 const data={};
 for(const [name,type] of Object.entries(assets)) {

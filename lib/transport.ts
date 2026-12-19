@@ -24,7 +24,7 @@ async function request<T>(body?: Action): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(),10000);
   try {
-    const res = await fetch("/api/rooms",{
+    const res = await fetch(body ? "/api/rooms" : "/api/rooms?kind=all",{
       cache:"no-store",credentials:"same-origin",signal:ctrl.signal,
       ...(body ? {method:"POST",body:JSON.stringify(body),headers:{"Content-Type":"application/json"}}:{})
     });

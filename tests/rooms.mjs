@@ -8,8 +8,10 @@ assert.match(await home.text(), /<title>梦三国2 · 约战大厅<\/title>/);
 const endpoint = new URL("/api/rooms", url);
 function browser() {
   let cookie = "";
-  return async (input, expected = 200) => {
-    const res = await fetch(endpoint, {
+  return async (input, expected = 200, kind = "") => {
+    const resource=new URL(endpoint);
+    if(kind) resource.searchParams.set("kind",kind);
+    const res = await fetch(resource, {
       method: input ? "POST" : "GET",
       headers: {cookie, "Content-Type":"application/json"},
       ...(input && {body:JSON.stringify(input)})
@@ -110,10 +112,78 @@ console.log("Passed. Recovery archive is private. Code lock, active-code conflic
 await b({action:"close",id:second.id});
 assert.ok(!(await b()).rooms.some(r=>r.id===second.id));
 console.log("Passed. Time resets to 05:00 without stacking, manual close removes a room, closed clicks rejected.");
+const four="0"+String(Math.floor(Math.random()*1000)).padStart(3,"0");
+const match = (code,yy) => ({...create(code,yy),kind:"match"});
+const allTypes = user=>user(null,200,"all");
+const matches = user=>user(null,200,"match");
+for(const code of ["", "012", "12345", "a801", "３５４２", "12.4", "0 36", 1234])
+  await a(match(code),400);
+await a({...create(four),kind:"other"},400);
+await a(null,400,"other");
+const duel=(await a(create(four))).room;
+assert.equal(duel.kind,"duel");
+const party=(await a(match(four))).room;
+assert.equal(party.kind,"match");
+assert.equal(party.code,four);
+assert.equal(party.players,1);
+assert.equal(party.yy,"");
+assert.equal(party.expiresAt-party.createdAt,300000);
+await b(match(four),409);
+const relevant=s=>s.rooms.filter(r=>r.code===four);
+assert.deepEqual(relevant(await b()).map(r=>r.id),[duel.id]);
+assert.deepEqual(relevant(await matches(b)).map(r=>r.id),[party.id]);
+assert.deepEqual(relevant(await allTypes(b)).map(r=>r.kind).sort(),["duel","match"]);
+const alter=(delta)=>({action:"players",id:party.id,delta});
+await b(alter(1),403);
+for (const delta of [-1, 1, 1, 1, 1, 1]) await a(alter(delta));
+assert.equal((await a(alter(1))).room.players,5);
+assert.equal((await a(alter(-1))).room.players,4);
+await Promise.all(Array.from({length:12},()=>b({action:"hit",id:party.id})));
+const member=relevant(await matches(b))[0];
+assert.equal(member.heat,12);
+assert.equal(member.players,4);
+assert.equal(member.mine,false);
+assert.equal(relevant(await b())[0].heat,0);
+assert.equal((await a({action:"players",id:duel.id,delta:9})).room.players,10);
+const voice=(await a({action:"channel",id:party.id,yy:"00986"})).room;
+assert.equal(voice.yy,"00986");
+assert.equal(voice.expiresAt,party.expiresAt);
+const extended=(await a({action:"renew",id:party.id})).room;
+assert.ok(extended.expiresAt>party.expiresAt);
+await a({action:"close",id:party.id});
+assert.ok((await matches(a)).recent.some(r=>r.id===party.id));
+assert.ok(!(await matches(b)).recent.some(r=>r.id===party.id));
+assert.ok(!(await a()).recent.some(r=>r.id===party.id));
+const resume={action:"restore",id:party.id};
+await b(resume,410);
+await a({...resume,players:6},400);
+await a({...resume,kind:"duel"},400);
+await a({...resume,code:"X"},400);
+const blocker=(await b(match(four,"800"))).room;
+await a(resume,409);
+await b({action:"close",id:blocker.id});
+const resumed=(await a({...resume,players:5,yy:""})).room;
+assert.equal(resumed.kind,"match");
+assert.equal(resumed.code,four);
+assert.equal(resumed.heat,0);
+assert.equal(resumed.players,5);
+assert.equal(resumed.yy,"");
+assert.equal(resumed.expiresAt-resumed.createdAt,300000);
+await a({action:"close",id:duel.id});
+console.log("Passed. Four digits, shared digits across lobbies, separate heat and capacity, YY, renewal, private recovery and locked room type.");
 if (process.argv.includes("--expiry")) {
-  const ms = renewed.room.expiresAt - renewed.now;
-  console.log("Waiting for real expiry at",new Date(renewed.room.expiresAt).toISOString());
+  const end = Math.max(renewed.room.expiresAt,resumed.expiresAt);
+  const ms = end - Date.now();
+  console.log("Waiting for real expiry at",new Date(end).toISOString());
   await new Promise(r=>setTimeout(r,ms+1400));
+  assert.ok(!(await matches(b)).rooms.some(r=>r.id===resumed.id));
+  assert.ok((await matches(a)).recent.some(r=>r.id===resumed.id && !r.closed));
+  await a({action:"renew",id:resumed.id},410);
+  const returned=(await a({action:"restore",id:resumed.id})).room;
+  assert.equal(returned.code,four);
+  assert.equal(returned.kind,"match");
+  assert.equal(returned.players,5);
+  await a({action:"close",id:returned.id});
   assert.ok(!(await a()).rooms.some(r=>r.id===id));
   await b({action:"hit",id},410);
   await a({action:"renew",id},410);
@@ -134,5 +204,6 @@ if (process.argv.includes("--expiry")) {
   await b({action:"close",id:recreated.id});
   console.log("Passed. Real expiry, stale updates rejected, room code is reusable with a fresh id, heat and host.");
 } else {
+  await a({action:"close",id:resumed.id});
   await a({action:"close",id});
 }

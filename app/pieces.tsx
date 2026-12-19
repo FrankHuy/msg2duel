@@ -1,5 +1,5 @@
-import { Check, Clock3, Copy, Headphones, Minus, Plus, Pencil, RotateCw, Users, X } from "lucide-react";
-import { CAPACITY, clockLabel, portraitNumber } from "../lib/rooms";
+import { Check, Clock3, Copy, Headphones, LogIn, Minus, Plus, Pencil, RotateCw, UserRound, Users, X } from "lucide-react";
+import { ROOM_TYPES, clockLabel, portraitNumber } from "../lib/rooms";
 import type { Room } from "../lib/rooms";
 import type { LobbyState } from "./use-lobby";
 
@@ -17,7 +17,7 @@ export function Portrait({room}:{room:Room}) {
 
 export function Timer({room,now}:{room:Room,now:number}) {
   const remaining=room.expiresAt-now;
-  return <span title="距离约战到期的剩余时间" className={"timer"+(remaining<=60000?" urgent":"")}>
+  return <span title="房间剩余有效时间" className={"timer"+(remaining<=60000?" urgent":"")}>
     <Clock3 size={16} aria-hidden="true"/><span>{clockLabel(remaining)}</span>
   </span>;
 }
@@ -36,6 +36,10 @@ function Rank({place,hot}:{place:number,hot:boolean}) {
 
 export function RoomLine({room,rank,hot,state}:{room:Room,rank:number,hot:boolean,state:LobbyState}) {
   const marked=state.mark===room.id;
+  const match=room.kind==="match";
+  const {limit,codeLabel}=ROOM_TYPES[room.kind];
+  const full=room.players>=limit;
+  const join=match && !full;
   const tap=()=>void state.hit(room);
   return <div className={"room-line grid-line"+(marked?" chosen":"")} role="row"
     onClick={(e)=>{if(!(e.target as Element).closest("button") && !window.getSelection()?.toString()) tap();}}>
@@ -51,26 +55,30 @@ export function RoomLine({room,rank,hot,state}:{room:Room,rank:number,hot:boolea
         <Headphones size={17} aria-hidden="true"/><span className="mobile-prefix">YY </span><span className="truncate">{room.yy}</span>
       </button> : <span className="no-channel" aria-label="未填写 YY 频道"><span className="desktop-only">—</span><span className="mobile-prefix">无 YY</span></span>}
     </div>
-    <span role="cell" className={"occupancy"+(room.players===CAPACITY?" full":"")} title="由房主手动更新">
-      <Users size={17}/><span><b>{room.players}</b><span className="capacity">/{CAPACITY}</span></span>
-      {room.players===CAPACITY && <span className="full-text">满员</span>}
+    <span role="cell" className={"occupancy"+(full?" full":"")+(match?" party-size":"")} title={full?"已满员":"由房主手动更新"}>
+      {!match && <Users size={17}/>}<span><b>{room.players}</b><span className="capacity">/{limit}</span></span>
+      {match && !full && <span className="slots" aria-hidden="true">
+        {Array.from({length:limit},(_,i)=><UserRound key={i} size={14} className={i<room.players?"filled":""}/>)}
+      </span>}
+      {full && <span className="full-text">满员</span>}
     </span>
     <span role="cell" className="heat"><Fire/>{room.heat.toLocaleString("zh-CN")}</span>
     <div role="cell" className="time-cell"><Timer room={room} now={state.now}/></div>
     <div role="cell" className="take-cell">
-      <button onClick={tap} className={"btn take"+(marked?" success":"")} aria-label={"复制约战码 "+room.code}>
-        {marked ? <Check size={17}/> : <Copy size={16}/>}
-        <span>{marked?"已复制":<>复制<span className="wide-copy">约战码</span></>}</span>
+      <button onClick={tap} className={"btn take"+(marked?" success":"")} aria-label={(join?"加入房间 ":"复制"+codeLabel+" ")+room.code}
+        title={match?(full?"房间已满，仍可复制房间号":"复制房间号，在游戏内加入"):"复制约战码"}>
+        {marked ? <Check size={17}/> : join ? <LogIn size={16}/> : <Copy size={16}/>}
+        <span>{marked?"已复制":join?<>加入<span className="wide-copy">房间</span></>:<>复制<span className="wide-copy">{match?"房号":"约战码"}</span></>}</span>
       </button>
     </div>
   </div>;
 }
 
-export function Counter({value,onChange,disabled=false}:{value:number,onChange:(delta:1|-1)=>void,disabled?:boolean}){
+export function Counter({value,limit,onChange,disabled=false}:{value:number,limit:number,onChange:(delta:1|-1)=>void,disabled?:boolean}){
   return <div role="group" aria-label="房间人数" className="counter">
     <button className="plain" type="button" aria-label="减少一人" title="减少一人" disabled={disabled || value<=1} onClick={()=>onChange(-1)}><Minus size={16}/></button>
-    <output aria-live="polite"><b>{value}</b><span>/{CAPACITY}</span></output>
-    <button className="plain" type="button" aria-label="增加一人" title="增加一人" disabled={disabled || value>=CAPACITY} onClick={()=>onChange(1)}><Plus size={16}/></button>
+    <output aria-live="polite"><b>{value}</b><span>/{limit}</span></output>
+    <button className="plain" type="button" aria-label="增加一人" title="增加一人" disabled={disabled || value>=limit} onClick={()=>onChange(1)}><Plus size={16}/></button>
   </div>;
 }
 
@@ -78,7 +86,7 @@ export function HostActions({room,state}:{room:Room,state:LobbyState}) {
   return <>
     <div className="manage-info">
       <span className="count-label">人数</span>
-      <Counter value={room.players} disabled={state.busy} onChange={delta=>void state.step(room,delta)}/>
+      <Counter value={room.players} limit={ROOM_TYPES[room.kind].limit} disabled={state.busy} onChange={delta=>void state.step(room,delta)}/>
       <button className="plain edit-channel" disabled={state.busy} onClick={()=>state.edit(room,"channel")}
         title={room.yy?"修改 YY 频道 "+room.yy:"添加 YY 频道"} aria-label={room.yy?"修改 YY 频道":"添加 YY 频道"}>
         <Headphones size={17}/><span className="truncate">{room.yy?"YY "+room.yy:"添加 YY 频道"}</span>{room.yy && <Pencil size={14}/>}
@@ -86,7 +94,7 @@ export function HostActions({room,state}:{room:Room,state:LobbyState}) {
     </div>
     <div className="host-actions">
       <button className="btn renew" title="从现在重新计时 5 分钟" disabled={state.busy} onClick={()=>void state.modify({action:"renew",id:room.id})}><RotateCw size={16}/>重置等待时间</button>
-      <button className="plain end" disabled={state.busy} onClick={()=>state.edit(room,"end")}><X size={16}/>结束约战</button>
+      <button className="plain end" disabled={state.busy} onClick={()=>state.edit(room,"end")}><X size={16}/>{ROOM_TYPES[room.kind].end}</button>
     </div>
   </>;
 }

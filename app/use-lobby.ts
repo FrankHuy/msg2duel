@@ -1,15 +1,27 @@
 "use client";
 import {useCallback, useEffect, useRef, useState} from "react";
-import type {Action, Room} from "../lib/rooms";
-import {examples, CAPACITY, canRecover} from "../lib/rooms";
+import type {Action, Room, RoomKind} from "../lib/rooms";
+import {examples, ROOM_TYPES, isRoomKind, canRecover} from "../lib/rooms";
 import {copyText, loadValue, RoomError, saveValue} from "../lib/transport";
 import type {Transport} from "../lib/transport";
 
 type Toast = {message: string, error?: boolean, id: number};
 export type Layer = "create" | "mine" | "help" | "phone" | "end" | "manual" | "channel" | "restore" | null;
 export type MyTab = "current" | "recent" | "copies";
-export type HistoryItem = Pick<Room,"id" | "code" | "yy" | "example" | "avatar" | "expiresAt">;
+export type HistoryItem = Pick<Room,"id" | "kind" | "code" | "yy" | "example" | "avatar" | "expiresAt">;
 export function useLobby(connection:Transport) {
+  const [kind,setKind] = useState<RoomKind>(()=>{
+    const mode=new URLSearchParams(location.search).get("mode");
+    return isRoomKind(mode) ? mode : connection.local ? "match" : "duel";
+  });
+  const selectKind=(next:RoomKind)=>{
+    if(next===kind) return;
+    setKind(next);
+    if(location.protocol==="file:") return;
+    const url=new URL(location.href);
+    url.searchParams.set("mode",next);
+    window.history.replaceState(null,"",url);
+  };
   const [real,setReal] = useState<Room[]>([]);
   const [demo,setDemo] = useState<Room[]>([]);
   const [history,setHistory] = useState<HistoryItem[]>([]);
@@ -52,11 +64,11 @@ export function useLobby(connection:Transport) {
     setError("");
     setLayer(next);
   },[]);
-  const showExamples = useCallback((show:boolean)=>{
-    mayShowDemo.current=false;
-    saveValue("hideExamples",!show);
-    setDemo(show ? examples(Date.now()+offset.current) : []);
-  },[]);
+  const showExamples = (show:boolean)=>{
+    saveValue("hideExamples."+kind,!show);
+    const fresh=show ? examples(Date.now()+offset.current,kind) : [];
+    setDemo(old=>[...old.filter(r=>r.kind!==kind),...fresh]);
+  };
   const synchronize = useCallback(async (byHand=false)=>{
     if(writes.current && !byHand) return;
     const id = ++seq.current;
@@ -71,9 +83,15 @@ export function useLobby(connection:Transport) {
       setNow(timestamp);
       setProblem("");
       setSignedIn(result.signedIn);
-      setReal([...result.rooms,...result.recent]);
-      if(result.rooms.length || (result.recent.length && mayShowDemo.current)) setDemo([]);
-      else if(mayShowDemo.current && (connection.local || new URLSearchParams(location.search).get("demo")==="1") && !loadValue("hideExamples",false)) setDemo(examples(timestamp));
+      const records=[...result.rooms,...result.recent];
+      setReal(records);
+      if(mayShowDemo.current && (connection.local || new URLSearchParams(location.search).get("demo")==="1")) {
+        const modes:RoomKind[]=["duel","match"];
+        setDemo(modes.flatMap(mode=>records.some(r=>r.kind===mode) || loadValue("hideExamples."+mode,false) ? [] : examples(timestamp,mode)));
+      } else if(result.rooms.length) {
+        const occupiedKinds=new Set(result.rooms.map(r=>r.kind));
+        setDemo(old=>old.length ? old.filter(r=>!occupiedKinds.has(r.kind)) : old);
+      }
       mayShowDemo.current=false;
       if(byHand) notice("房间列表已刷新");
     } catch(e) {
@@ -90,7 +108,8 @@ export function useLobby(connection:Transport) {
     const update=()=>{if(document.visibilityState!=="hidden"){clock(); void synchronize();}};
     clock();
     const stored=loadValue<HistoryItem[]>("recent",[]);
-    if(Array.isArray(stored)) setHistory(stored.filter(r=>typeof r?.code==="string" && typeof r.id==="string").slice(0,20));
+    if(Array.isArray(stored)) setHistory(stored.filter(r=>typeof r?.code==="string" && typeof r.id==="string")
+      .slice(0,20).map(r=>({...r,kind:isRoomKind(r.kind)?r.kind:"duel"})));
     void synchronize();
     const tick = window.setInterval(clock,500);
     const poll = window.setInterval(update,10000);
@@ -121,15 +140,16 @@ export function useLobby(connection:Transport) {
     setSelected(r);
     open(action);
   };
-  const sampleMode = !active.length && demo.length>0;
-  const list = sampleMode ? demo.filter(r=>r.expiresAt>now) : active;
+  const sampleMode = !active.some(r=>r.kind===kind) && demo.some(r=>r.kind===kind);
+  const availableRooms = [...active,...demo.filter(r=>r.expiresAt>now && !active.some(a=>a.kind===r.kind))];
+  const list = availableRooms.filter(r=>r.kind===kind);
   const transfer = async (value:string,label:string,success:string)=>{
     if(await copyText(value)) return notice(success);
     setManual({value,label});
     open("manual");
   };
   const remember = (r:Room)=>{
-    const next = {id:r.id,code:r.code,yy:r.yy,example:r.example,avatar:r.avatar,expiresAt:r.expiresAt};
+    const next = {id:r.id,kind:r.kind,code:r.code,yy:r.yy,example:r.example,avatar:r.avatar,expiresAt:r.expiresAt};
     setHistory(old=>{
       const updated=[next,...old.filter(x=>x.id!==r.id)].slice(0,20);
       saveValue("recent",updated);
@@ -138,8 +158,9 @@ export function useLobby(connection:Transport) {
   };
   const clearHistory=()=>{setHistory([]);saveValue("recent",[]);};
   const hit = async (room:Room)=>{
+    const label=ROOM_TYPES[room.kind].codeLabel;
     if (room.expiresAt<=Date.now()+offset.current) {
-      notice("这个约战已到期，请选择其他房间",true);
+      notice("房间已到期，请选择其他房间",true);
       void synchronize();
       return;
     }
@@ -159,7 +180,7 @@ export function useLobby(connection:Transport) {
       } catch(e) {
         if(e instanceof RoomError && e.status===410){
           setReal(old=>old.filter(r=>r.id!==room.id));
-          if(instance===copyNumber.current) notice("该房间已结束，请复制其他约战码",true);
+          if(instance===copyNumber.current) notice("该房间已结束，请选择其他房间",true);
           return;
         }
         counted = false;
@@ -168,14 +189,18 @@ export function useLobby(connection:Transport) {
     const ok=await copied;
     if (instance!==copyNumber.current) return;
     if(!ok) {
-      setManual({value:room.code,label:"约战码"});
+      setManual({value:room.code,label});
       open("manual");
       return;
     }
     remember(room);
     setMark(room.id);
     if(!counted) notice("已复制，热度未能同步，请稍后刷新",true);
-    else notice(room.example ? "已复制示例约战码，热度 +1" : "已复制约战码，请在游戏内使用");
+    else if(room.example) notice("已复制示例"+label+"，热度 +1");
+    else if(room.kind==="match") {
+      const hint=room.players>=ROOM_TYPES.match.limit ? "当前已满员" : "请在游戏内加入";
+      notice("已复制房间号 "+room.code+"，"+hint);
+    } else notice("已复制约战码，请在游戏内使用");
   };
   // Display each tap immediately. Group taps that arrive while the previous delta
   // is in flight and send them in order, even on a slow mobile connection.
@@ -183,7 +208,7 @@ export function useLobby(connection:Transport) {
     const queue=adjustments.current;
     const current=queue.get(room.id);
     const next=(current?.display ?? room.players)+delta;
-    if(next<1 || next>CAPACITY || room.expiresAt<=Date.now()+offset.current) return;
+    if(next<1 || next>ROOM_TYPES[room.kind].limit || room.expiresAt<=Date.now()+offset.current) return;
     function show(players:number) {
       setReal(old=>old.map(r=>r.id===room.id?{...r,players}:r));
     }
@@ -231,11 +256,13 @@ export function useLobby(connection:Transport) {
           return [latest,...old.filter(x=>x.id!==r.id && (input.action!=="restore" || x.id!==input.id))];
         });
         mayShowDemo.current=false;
-        setDemo([]);
+        setDemo(old=>old.filter(item=>item.kind!==r.kind));
         if(input.action==="create" || input.action==="restore"){
-          setLayer(null); notice(input.action==="restore" ? "约战已恢复，重新计时 5 分钟" : "发布成功，请在 5 分钟内续约");
+          selectKind(r.kind);
+          setLayer(null); notice(input.action==="restore" ? "房间已恢复，重新计时 5 分钟" :
+            r.kind==="match" ? "已创建 "+r.code+"，请在 5 分钟内续约" : "发布成功，请在 5 分钟内续约");
         } else if(input.action==="close"){
-          setLayer(null); notice("约战已结束，2 小时内可恢复");
+          setLayer(null); notice("房间已结束，2 小时内可恢复");
         } else if(input.action==="channel"){
           setLayer(null); notice(r.yy ? "YY 频道已更新" : "YY 频道已移除");
         } else if(input.action==="renew") notice("续约成功，等待时间已重置为 5 分钟");
@@ -258,7 +285,7 @@ export function useLobby(connection:Transport) {
       void synchronize();
     }
   };
-  return {now,ready,problem,layer,open,list,myRooms,sampleMode,selected,manual,toast,notice,
+  return {kind,selectKind,active,availableRooms,now,ready,problem,layer,open,list,myRooms,sampleMode,selected,manual,toast,notice,
     signedIn,syncing,synchronize,transfer,modify,hit,busy,mark,showExamples,step,edit,
     history,clearHistory,error,setError,recent,openMine,myTab,setMyTab};
 }
