@@ -41,7 +41,7 @@ node tests/rooms.mjs http://127.0.0.1:5187 --expiry
 
 `wrangler.jsonc` 将 `msg2.hym.cc.cd` 绑定到 `msg2duel`，同时保留 `workers.dev` 入口。两个地址共用 D1，但房主身份和最近复制记录按网站分别保存。请用发布时的地址管理已有房间。首次使用时，建议从自定义域名打开并添加到主屏幕。
 
-如部署到其他账号，请先将 `routes` 中的 `pattern` 和 `zone_name` 改为该账号托管的域名，或删除 `routes` 仅使用 `workers.dev`。
+直接访问 `http://msg2.hym.cc.cd` 时，大厅会自动跳转到 HTTPS 并保留查询参数。如部署到其他域名，请同时更新 `routes` 中的 `pattern`、`zone_name` 和 `worker/index.ts` 中的跳转条件。若仅使用 `workers.dev`，可删除 `routes`。
 
 先使用 Wrangler 登录并确认目标账号。
 

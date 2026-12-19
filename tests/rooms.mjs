@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:5187");
 assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+const home = await fetch(new URL("/?demo=1", url), {redirect:"manual"});
+assert.equal(home.status, 200);
+assert.match(await home.text(), /<title>梦三国2 · 约战大厅<\/title>/);
 const endpoint = new URL("/api/rooms", url);
 function browser() {
   let cookie = "";
