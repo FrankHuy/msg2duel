@@ -4,6 +4,13 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "msg2.hym.cc.cd",
+      "zone_name": "hym.cc.cd",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./dist"
   },

@@ -1,5 +1,7 @@
 # 梦三国2 · 约战大厅
 
+[打开约战大厅](https://msg2.hym.cc.cd/) · [查看示例房间](https://msg2.hym.cc.cd/?demo=1)
+
 一个面向 PC 和 iPhone 的非官方约战工具。前端使用 React、TypeScript 和 esbuild，静态资源与接口由一个 Cloudflare Worker 提供，房间存入 D1。无需单独的常驻服务器。
 
 ## 使用方式
@@ -36,6 +38,10 @@ node tests/rooms.mjs http://127.0.0.1:5187 --expiry
 最后一条命令实际等待 5 分钟，检查自然失效与恢复。运行 `npm run offline` 可在 `outputs/` 下生成单文件演示，所有房间都保存在本机，不与线上同步。
 
 ## 部署到 Cloudflare
+
+`wrangler.jsonc` 将 `msg2.hym.cc.cd` 绑定到 `msg2duel`，同时保留 `workers.dev` 入口。两个地址共用 D1，但房主身份和最近复制记录按网站分别保存。请用发布时的地址管理已有房间。首次使用时，建议从自定义域名打开并添加到主屏幕。
+
+如部署到其他账号，请先将 `routes` 中的 `pattern` 和 `zone_name` 改为该账号托管的域名，或删除 `routes` 仅使用 `workers.dev`。
 
 先使用 Wrangler 登录并确认目标账号。
 
