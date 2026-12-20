@@ -35,8 +35,14 @@ try {
   await local.write({...create,kind:"duel"});
   assert.equal((await local.read()).rooms.length,2);
   assert.equal((await local.write({action:"players",id:room.id,delta:7})).room.players,5);
+  const full=await local.read();
+  assert.deepEqual(full.rooms.map(r=>r.kind),["duel"]);
+  assert.deepEqual(full.ownedFull.map(r=>r.id),[room.id]);
+  await assert.rejects(local.write({action:"hit",id:room.id}),/已满员/);
+  await local.write({action:"players",id:room.id,delta:-1});
+  assert.equal((await local.read()).rooms.length,2);
   const picked=await local.write({action:"hit",id:room.id});
-  assert.equal(picked.room.players,5);
+  assert.equal(picked.room.players,4);
   assert.equal(picked.heat,1);
   clock+=300000;
   await assert.rejects(local.write({action:"restore",id:room.id,players:6}),/5 人/);

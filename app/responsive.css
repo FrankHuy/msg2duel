@@ -31,7 +31,6 @@
   .owner-label { font-size:.75rem; padding-inline:4px; }
   .take { min-width:105px; padding:0 10px; gap:5px; }
   .channel,.heat,.timer,.occupancy { font-size:.9375rem; }
-  .full-text { display:none; }
   .channel { gap:5px; }
   .owner-label { display:none; }
   .search { width:194px; }
@@ -48,7 +47,7 @@
   .wrap { width:calc(100% - 32px); }
   .head-wrap { height:60px; }
   .brand { gap:6px; }
-  .wordmark,.wordmark>span { font-size:1.65rem; }
+  .wordmark { font-size:1.65rem; }
   .crest { width:33px; height:36px; }
   nav { gap:16px; }
   nav .plain { font-size:.875rem; gap:6px; }
@@ -106,7 +105,7 @@
   .head-wrap { height:58px; }
   .local-note { display:none; }
   .crest { width:30px; height:34px; }
-  .wordmark,.wordmark>span { font-size:1.52rem; }
+  .wordmark { font-size:clamp(1rem,8vw - .75rem,1.52rem); }
   nav { gap:10px; }
   .phone-link,.help-link { min-width:30px; }
   nav .mine-link svg { width:17px; }
@@ -189,8 +188,6 @@
 }
 @media(max-width:380px) {
   .wrap { width:calc(100% - 20px); }
-  .mine-link svg { display:none; }
-  .brand { gap:4px; }
   nav { gap:7px; }
   .banner { min-height:155px; background-position:71% center; }
   .banner-copy { padding:15px 13px; }
@@ -206,7 +203,7 @@
   .occupancy,.subnav .plain { font-size:.8125rem; }
   .sorters { gap:10px; }
   .panel { padding-inline:17px; }
-  .archive-item .portrait { display:none; }
+  .archive-item .portrait,.owned .portrait { display:none; }
   .take { min-width:63px; padding:0 7px; }
   .host-status { gap:4px; }
   .host-strip .timer { font-size:.875rem; }

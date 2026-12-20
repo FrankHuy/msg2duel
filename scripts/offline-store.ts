@@ -1,4 +1,4 @@
-import { ROOM_TYPES, isRoomKind, conflictMessage, LIFETIME, canRecover, invalidChannel, invalidFields, ranked } from "../lib/rooms";
+import { ROOM_TYPES, isRoomKind, conflictMessage, LIFETIME, canRecover, invalidChannel, invalidFields, ranked, hasSpace, roomLists } from "../lib/rooms";
 import type { Room, RoomKind, Action } from "../lib/rooms";
 import { RoomError } from "../lib/transport";
 import type { Transport, Change } from "../lib/transport";
@@ -62,7 +62,10 @@ export function localTransport(onlineUrl = ""):Transport {
         case "close":room.expiresAt=now;room.closed=true;break;
         case "renew":room.expiresAt=now+LIFETIME;break;
         case "channel":room.yy=input.yy.trim();break;
-        case "hit":room.heat++;break;
+        case "hit":
+          if(!hasSpace(room)) throw new RoomError("房间已满员，请选择其他房间",409);
+          room.heat++;
+          break;
       }
     }
     save([room,...rows.filter(x=>x.id!==old.id)]);
@@ -72,9 +75,8 @@ export function localTransport(onlineUrl = ""):Transport {
     local:true,onlineUrl,
     read:async()=>{
       const now=Date.now();
-      const records=readRows(now);
-      return {rooms:ranked(records.filter(r=>r.expiresAt>now),"hot"),
-        recent:records.filter(r=>canRecover(r,now)),now,signedIn:false};
+      const lists=roomLists(readRows(now),now);
+      return {...lists,rooms:ranked(lists.rooms,"hot"),now,signedIn:false};
     },
     write:async(input:Action)=>change(input)
   };

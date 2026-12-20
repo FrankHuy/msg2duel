@@ -87,6 +87,7 @@
 .owned-info { display:grid; min-width:0; gap:2px; }
 .owned-info b { letter-spacing:.035em; font:600 1.125rem/1.4 var(--numbers); }
 .owned-info span,.expired,.history-controls { font-size:.875rem; color:var(--muted); overflow-wrap:anywhere; }
+.owned-info .full-status { color:#ffc486; font-size:.8125rem; }
 .owned .host-actions { margin-top:15px; }
 .history-item { padding:15px 0; border-bottom:1px solid var(--edge); }
 .history-item .take { min-width:89px; }

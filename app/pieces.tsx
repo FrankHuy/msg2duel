@@ -37,9 +37,7 @@ function Rank({place,hot}:{place:number,hot:boolean}) {
 export function RoomLine({room,rank,hot,state}:{room:Room,rank:number,hot:boolean,state:LobbyState}) {
   const marked=state.mark===room.id;
   const match=room.kind==="match";
-  const {limit,codeLabel}=ROOM_TYPES[room.kind];
-  const full=room.players>=limit;
-  const join=match && !full;
+  const {limit}=ROOM_TYPES[room.kind];
   const tap=()=>void state.hit(room);
   return <div className={"room-line grid-line"+(marked?" chosen":"")} role="row"
     onClick={(e)=>{if(!(e.target as Element).closest("button") && !window.getSelection()?.toString()) tap();}}>
@@ -55,20 +53,19 @@ export function RoomLine({room,rank,hot,state}:{room:Room,rank:number,hot:boolea
         <Headphones size={17} aria-hidden="true"/><span className="mobile-prefix">YY </span><span className="truncate">{room.yy}</span>
       </button> : <span className="no-channel" aria-label="未填写 YY 频道"><span className="desktop-only">—</span><span className="mobile-prefix">无 YY</span></span>}
     </div>
-    <span role="cell" className={"occupancy"+(full?" full":"")+(match?" party-size":"")} title={full?"已满员":"由房主手动更新"}>
+    <span role="cell" className={"occupancy"+(match?" party-size":"")} title="由房主手动更新">
       {!match && <Users size={17}/>}<span><b>{room.players}</b><span className="capacity">/{limit}</span></span>
-      {match && !full && <span className="slots" aria-hidden="true">
+      {match && <span className="slots" aria-hidden="true">
         {Array.from({length:limit},(_,i)=><UserRound key={i} size={14} className={i<room.players?"filled":""}/>)}
       </span>}
-      {full && <span className="full-text">满员</span>}
     </span>
     <span role="cell" className="heat"><Fire/>{room.heat.toLocaleString("zh-CN")}</span>
     <div role="cell" className="time-cell"><Timer room={room} now={state.now}/></div>
     <div role="cell" className="take-cell">
-      <button onClick={tap} className={"btn take"+(marked?" success":"")} aria-label={(join?"加入房间 ":"复制"+codeLabel+" ")+room.code}
-        title={match?(full?"房间已满，仍可复制房间号":"复制房间号，在游戏内加入"):"复制约战码"}>
-        {marked ? <Check size={17}/> : join ? <LogIn size={16}/> : <Copy size={16}/>}
-        <span>{marked?"已复制":join?<>加入<span className="wide-copy">房间</span></>:<>复制<span className="wide-copy">{match?"房号":"约战码"}</span></>}</span>
+      <button onClick={tap} className={"btn take"+(marked?" success":"")} aria-label={(match?"加入房间 ":"复制约战码 ")+room.code}
+        title={match?"复制房间号，在游戏内加入":"复制约战码"}>
+        {marked ? <Check size={17}/> : match ? <LogIn size={16}/> : <Copy size={16}/>}
+        <span>{marked?"已复制":match?<>加入<span className="wide-copy">房间</span></>:<>复制<span className="wide-copy">约战码</span></>}</span>
       </button>
     </div>
   </div>;

@@ -3,7 +3,7 @@ import {useEffect, useState} from "react";
 import {BookOpen, CircleAlert, CircleCheck, Clock3, Flag, Info, ListFilter, Plus,
   History, RefreshCw, Search, SearchX, Smartphone, Swords, Users, UsersRound, X} from "lucide-react";
 import type {Transport} from "../lib/transport";
-import {ranked, ROOM_TYPES, sameRoomCode} from "../lib/rooms";
+import {ranked, ROOM_TYPES, sameRoomCode, hasSpace} from "../lib/rooms";
 import type {Order, RoomKind} from "../lib/rooms";
 import {useLobby} from "./use-lobby";
 import {Fire, HostActions, RoomLine, Timer} from "./pieces";
@@ -30,7 +30,8 @@ export default function Lobby({connection}:{connection:Transport}) {
     reset(); s.selectKind(mode);
   };
   const create=()=>s.open("create");
-  const owned=s.myRooms.filter(r=>r.kind===s.kind);
+  const owned=s.myRooms.filter(r=>r.kind===s.kind && hasSpace(r));
+  const hasHidden=s.myRooms.some(r=>r.kind===s.kind && !hasSpace(r));
   const mainRoom=owned[0];
   const lastRoom=s.recent.find(r=>r.kind===s.kind && !s.active.some(l=>sameRoomCode(l,r)));
   const hostLabel=isMatch?"我的匹配":"我的约战";
@@ -38,9 +39,9 @@ export default function Lobby({connection}:{connection:Transport}) {
   return <>
     <header className="top">
       <div className="wrap head-wrap">
-        <div className="brand" aria-label="梦三国2">
+        <div className="brand" aria-label="梦三国2·In霸娱乐">
           <span className="crest" aria-hidden="true"/>
-          <span className="wordmark">梦三国<span>2</span></span>
+          <span className="wordmark">梦三国<b>2</b><span className="brand-mode"><i>·</i><b>In</b>霸娱乐</span></span>
           {(local || preview) && <span className="local-note">{local?"单机预览":"测试版"}</span>}
         </div>
         <div className="modes" role="group" aria-label="房间类型">
@@ -74,7 +75,7 @@ export default function Lobby({connection}:{connection:Transport}) {
         </div>
         <Timer room={mainRoom} now={s.now}/><HostActions room={mainRoom} state={s}/>
       </section>}
-      {!mainRoom && lastRoom && <section className="recovery-strip" aria-label="近期失效房间">
+      {!mainRoom && !hasHidden && lastRoom && <section className="recovery-strip" aria-label="近期失效房间">
         <div><History size={18}/><span>{hostLabel}</span><b className="truncate">{lastRoom.code}</b><span>已{lastRoom.closed?"结束":"到期"}</span></div>
         <div><button className="plain" onClick={()=>s.openMine("recent")}>近期失效 ({s.recent.length})</button>
           <button className="btn quiet" onClick={()=>s.edit(lastRoom,"restore")}>{type.restore}</button></div>
@@ -123,8 +124,9 @@ export default function Lobby({connection}:{connection:Transport}) {
               <CircleAlert/><strong>暂时无法连接大厅</strong><button className="btn quiet" onClick={()=>void s.synchronize(true)}>重新连接</button>
             </div> : <div role="cell">
               {isMatch?<UsersRound/>:<Swords/>}<strong>{s.sampleMode?"示例房间已到期":isMatch?"暂时没有开放的匹配房":"暂时没有开放的约战"}</strong>
-              <p>{s.sampleMode?"重新加载，即可继续体验排序和复制。":isMatch?"填入游戏里的 4 位房间号，邀请队友加入。":"发起约战，等队友来集合。"}</p>
-              <div className="empty-actions"><button className="btn quiet" onClick={create}><Plus size={17}/>{type.create}</button>
+              <p>{s.sampleMode?"重新加载，即可继续体验排序和复制。":hasHidden?"你的满员房间已隐藏，在「我的房间」减人后会重新展示。":isMatch?"填入游戏里的 4 位房间号，邀请队友加入。":"发起约战，等队友来集合。"}</p>
+              <div className="empty-actions">{hasHidden ? <button className="btn quiet" onClick={()=>s.openMine("current")}><Flag size={17}/>管理我的房间</button> :
+                <button className="btn quiet" onClick={create}><Plus size={17}/>{type.create}</button>}
               <button className="plain" onClick={()=>{reset();s.showExamples(true);}}>{s.sampleMode?"重新加载示例":"查看示例房间"}</button></div>
             </div>}
           </div>}

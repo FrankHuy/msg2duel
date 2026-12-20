@@ -1,7 +1,7 @@
 "use client";
 import {useCallback, useEffect, useRef, useState} from "react";
 import type {Action, Room, RoomKind} from "../lib/rooms";
-import {examples, ROOM_TYPES, isRoomKind, canRecover} from "../lib/rooms";
+import {examples, ROOM_TYPES, isRoomKind, canRecover, hasSpace} from "../lib/rooms";
 import {copyText, loadValue, RoomError, saveValue} from "../lib/transport";
 import type {Transport} from "../lib/transport";
 
@@ -83,7 +83,7 @@ export function useLobby(connection:Transport) {
       setNow(timestamp);
       setProblem("");
       setSignedIn(result.signedIn);
-      const records=[...result.rooms,...result.recent];
+      const records=[...result.rooms,...(result.ownedFull ?? []),...result.recent];
       setReal(records);
       if(mayShowDemo.current && (connection.local || new URLSearchParams(location.search).get("demo")==="1")) {
         const modes:RoomKind[]=["duel","match"];
@@ -140,8 +140,11 @@ export function useLobby(connection:Transport) {
     setSelected(r);
     open(action);
   };
-  const sampleMode = !active.some(r=>r.kind===kind) && demo.some(r=>r.kind===kind);
-  const availableRooms = [...active,...demo.filter(r=>r.expiresAt>now && !active.some(a=>a.kind===r.kind))];
+  // Apply the same visibility rule to pending +/- edits, examples and the next poll.
+  const openRooms = active.filter(hasSpace);
+  const liveKinds = new Set(openRooms.map(r=>r.kind));
+  const sampleMode = !liveKinds.has(kind) && demo.some(r=>r.kind===kind);
+  const availableRooms = [...openRooms,...demo.filter(r=>hasSpace(r) && r.expiresAt>now && !liveKinds.has(r.kind))];
   const list = availableRooms.filter(r=>r.kind===kind);
   const transfer = async (value:string,label:string,success:string)=>{
     if(await copyText(value)) return notice(success);
@@ -158,6 +161,7 @@ export function useLobby(connection:Transport) {
   };
   const clearHistory=()=>{setHistory([]);saveValue("recent",[]);};
   const hit = async (room:Room)=>{
+    if(!hasSpace(room)) return;
     const label=ROOM_TYPES[room.kind].codeLabel;
     if (room.expiresAt<=Date.now()+offset.current) {
       notice("房间已到期，请选择其他房间",true);
@@ -167,6 +171,7 @@ export function useLobby(connection:Transport) {
     const instance = ++copyNumber.current;
     const copied = copyText(room.code);
     let counted = true;
+    let unavailable = false;
     if (room.example) {
       setDemo(old=>old.map(r=>r.id===room.id?{...r,heat:r.heat+1}:r));
     } else {
@@ -178,13 +183,18 @@ export function useLobby(connection:Transport) {
           expiresAt:Math.max(r.expiresAt,change.expiresAt ?? 0)} : r));
         saveValue("updated",Date.now());
       } catch(e) {
-        if(e instanceof RoomError && e.status===410){
-          setReal(old=>old.filter(r=>r.id!==room.id));
-          if(instance===copyNumber.current) notice("该房间已结束，请选择其他房间",true);
+        if(e instanceof RoomError && (e.status===409 || e.status===410)){
+          unavailable=true;
+          setReal(old=>old.filter(r=>r.id!==room.id || r.mine).map(r=>
+            r.id===room.id && e.status===409 ? {...r,players:ROOM_TYPES[r.kind].limit} : r));
+          if(instance===copyNumber.current) notice(e.message,true);
           return;
         }
         counted = false;
-      } finally { --writes.current; ++seq.current; }
+      } finally {
+        --writes.current; ++seq.current;
+        if(unavailable) void synchronize();
+      }
     }
     const ok=await copied;
     if (instance!==copyNumber.current) return;
@@ -197,10 +207,8 @@ export function useLobby(connection:Transport) {
     setMark(room.id);
     if(!counted) notice("已复制，热度未能同步，请稍后刷新",true);
     else if(room.example) notice("已复制示例"+label+"，热度 +1");
-    else if(room.kind==="match") {
-      const hint=room.players>=ROOM_TYPES.match.limit ? "当前已满员" : "请在游戏内加入";
-      notice("已复制房间号 "+room.code+"，"+hint);
-    } else notice("已复制约战码，请在游戏内使用");
+    else if(room.kind==="match") notice("已复制房间号 "+room.code+"，请在游戏内加入");
+    else notice("已复制约战码，请在游戏内使用");
   };
   // Display each tap immediately. Group taps that arrive while the previous delta
   // is in flight and send them in order, even on a slow mobile connection.
@@ -227,6 +235,9 @@ export function useLobby(connection:Transport) {
         if(result.room) confirmed=result.room.players;
       }
       show(confirmed);
+      const full=confirmed>=ROOM_TYPES[room.kind].limit;
+      if(full && hasSpace(room)) notice("已满员，房间已从大厅隐藏");
+      if(!full && !hasSpace(room)) notice("已有空位，房间已重新展示");
       saveValue("updated", Date.now());
     }catch(e){
       failed=true;
@@ -259,7 +270,8 @@ export function useLobby(connection:Transport) {
         setDemo(old=>old.filter(item=>item.kind!==r.kind));
         if(input.action==="create" || input.action==="restore"){
           selectKind(r.kind);
-          setLayer(null); notice(input.action==="restore" ? "房间已恢复，重新计时 5 分钟" :
+          setLayer(null); notice(!hasSpace(r) ? "房间已恢复，满员时仅在我的房间显示" :
+            input.action==="restore" ? "房间已恢复，重新计时 5 分钟" :
             r.kind==="match" ? "已创建 "+r.code+"，请在 5 分钟内续约" : "发布成功，请在 5 分钟内续约");
         } else if(input.action==="close"){
           setLayer(null); notice("房间已结束，2 小时内可恢复");

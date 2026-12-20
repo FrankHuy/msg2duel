@@ -4,7 +4,7 @@ import type {FormEvent} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {QRCodeSVG} from "qrcode.react";
 import {BookOpen, Check, Clock3, Copy, Flag, Flame, Headphones, History, Info, Link2, LockKeyhole, Plus, Smartphone, Swords, TimerReset, Users, X} from "lucide-react";
-import { CODE_LIMIT, YY_LIMIT, ROOM_TYPES, invalidFields, elapsed, sameRoomCode } from "../lib/rooms";
+import { CODE_LIMIT, YY_LIMIT, ROOM_TYPES, invalidFields, elapsed, sameRoomCode, hasSpace } from "../lib/rooms";
 import type {LobbyState} from "./use-lobby";
 import {Counter, HostActions, Portrait, Timer} from "./pieces";
 
@@ -51,7 +51,7 @@ function EditForm({state:s,afterCreate}:{state:LobbyState,afterCreate:()=>void})
   const available=restoring ? s.recent.some(r=>r.id===room.id) : s.myRooms.some(r=>r.id===room.id);
   const occupied=restoring && s.active.some(r=>sameRoomCode(r,room));
   const problem = !available ? (restoring?"已超过恢复期限或房间已恢复":"房间已失效，请在“近期失效”里恢复") :
-    occupied ? "此"+type.codeLabel+"已在大厅中，暂时无法恢复" : s.error;
+    occupied ? "此"+type.codeLabel+"已被占用，暂时无法恢复" : s.error;
   const submit=async(e:FormEvent)=>{
     e.preventDefault();
     if(!available || occupied) return;
@@ -69,7 +69,7 @@ function EditForm({state:s,afterCreate}:{state:LobbyState,afterCreate:()=>void})
     <label htmlFor="channel-value">YY 频道 <span className="optional">{restoring || room.yy ? "选填，留空可移除" : "选填"}</span></label>
     <input id="channel-value" inputMode="numeric" maxLength={YY_LIMIT} value={yy} onChange={e=>{s.setError("");setYY(e.target.value);}} placeholder="输入 YY 频道号" enterKeyHint="done"/>
     {problem && <div className="field-error" role="alert">{problem}</div>}
-    {restoring ? <div className="note"><TimerReset size={19}/><p>沿用原{type.codeLabel}，人数和 YY 可按需修改。恢复后重新计时 <b>5 分钟</b>，热度从 0 开始。</p></div> :
+    {restoring ? <div className="note"><TimerReset size={19}/><p>{players>=type.limit?"当前已满员，恢复后仅在「我的房间」显示。减人后可回到大厅。":"沿用原"+type.codeLabel+"，人数和 YY 可按需修改。"}恢复后重新计时 <b>5 分钟</b>，热度从 0 开始。</p></div> :
       <p className="muted-line">更改频道不会重置房间的等待时间。</p>}
     <button className="btn primary block" type="submit" disabled={s.busy || !available || occupied || (!restoring && !room.yy && !yy.trim())}>
       {s.busy ? "正在保存…" : restoring ? "确认恢复" : !yy.trim() && room.yy ? "移除 YY 频道" : "保存频道"}
@@ -91,6 +91,7 @@ function MyRooms({state:s,local}:{state:LobbyState,local:boolean}){
         <div className="owned-list">{s.myRooms.map(room=><div className="owned" key={room.id}>
           <div className="owned-title"><Portrait room={room}/><div className="owned-info">
             <b className="break-text">{room.code}</b><span>{ROOM_TYPES[room.kind].name}{room.yy?" · YY "+room.yy:""}</span>
+            {!hasSpace(room) && <span className="full-status">满员已隐藏，减人后展示</span>}
           </div><Timer room={room} now={s.now}/></div>
           <HostActions room={room} state={s}/>
         </div>)}</div>}
@@ -108,7 +109,7 @@ function MyRooms({state:s,local}:{state:LobbyState,local:boolean}){
               <span>{type.name} · {room.players}/{type.limit} 人{room.yy?" · YY "+room.yy:""}</span>
               <span>{elapsed(s.now-room.expiresAt)}{room.closed?"手动结束":"到期"}</span>
             </div>
-            <button className="btn take" disabled={occupied} title={occupied?"该"+type.codeLabel+"已在大厅中":undefined} onClick={()=>s.edit(room,"restore")}>{occupied?"已占用":type.restore}</button>
+            <button className="btn take" disabled={occupied} title={occupied?"该"+type.codeLabel+"已被占用":undefined} onClick={()=>s.edit(room,"restore")}>{occupied?"已占用":type.restore}</button>
           </div>;
         })}</div>}
     </> : <>
@@ -116,9 +117,10 @@ function MyRooms({state:s,local}:{state:LobbyState,local:boolean}){
         <button className="btn quiet" onClick={()=>s.open(null)}>去大厅看看</button></div> : <>
         <div className="history">{s.history.map(r=>{
           const active=s.availableRooms.find(l=>l.id===r.id);
+          const hidden=s.myRooms.some(room=>room.id===r.id && !hasSpace(room));
           return <div className="history-item" key={r.id}>
             <div className="owned-info"><b className="break-text">{r.code}</b><span>{r.example?"示例 · ":""}{ROOM_TYPES[r.kind].name}{(active??r).yy?" · YY "+(active??r).yy:""}</span></div>
-            {active ? <button className="btn take" onClick={()=>void s.hit(active)}>{s.mark===r.id?<><Check size={15}/>已复制</>:<><Copy size={15}/>复制</>}</button>:<span className="expired">已失效</span>}
+            {active ? <button className="btn take" onClick={()=>void s.hit(active)}>{s.mark===r.id?<><Check size={15}/>已复制</>:<><Copy size={15}/>复制</>}</button>:<span className="expired">{hidden?"已满员":r.expiresAt>s.now?"暂不可用":"已失效"}</span>}
           </div>;
         })}</div>
         <div className="history-controls"><span>仅在本机保留最近 20 条</span><button className="plain" onClick={s.clearHistory}>清空记录</button></div>
@@ -131,7 +133,7 @@ function Help({state:s}:{state:LobbyState}){
   return <div className="guides">
     <div><Copy/><section><h3>怎么加入房间？</h3><p>普通匹配点“加入房间”复制 4 位房间号，约战房间点“复制约战码”。回到梦三国2，在游戏内粘贴加入。点击 YY 频道号可单独复制频道。</p></section></div>
     <div><Flame/><section><h3>热度怎么算？</h3><p>每点击一次房间，热度加 1。点击只复制号码，不占位置，可以继续选择其他房间。复制 YY 不计热度。</p></section></div>
-    <div><Users/><section><h3>房间人数怎么更新？</h3><p>普通匹配最多 5 人，约战房间最多 10 人，都从房主 1 人开始。房主用“−”和“＋”调整人数，也能补填或修改 YY。按人数排行时，人多的在前，人数相同再比较热度。</p></section></div>
+    <div><Users/><section><h3>满员后如何重新招人？</h3><p>普通匹配 5 人满员，约战房间 10 人满员。满员后大厅自动隐藏房间，倒计时继续。房主在“我的房间”点“−”减少人数，有空位就会重新展示。</p></section></div>
     <div><Clock3/><section><h3>房主如何续约？</h3><p>倒计时结束前点“重置等待时间”可重新计时 5 分钟。到期自动下架，开打后也可手动结束。调整人数和 YY 都不会续约。</p></section></div>
     <div><History/><section><h3>失效后还能恢复吗？</h3><p>在“我的房间”里的“近期失效”可恢复最近 2 小时内结束的房间。类型和号码不变，可修改人数和 YY，热度归零。</p></section></div>
     <div><Info/><section><h3>什么是示例房间？</h3><p>大厅空闲时点“查看示例房间”可体验排序和复制，示例码不能用于游戏。点“示例房间”旁的关闭按钮即可隐藏。</p></section></div>

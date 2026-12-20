@@ -1,10 +1,12 @@
 import {drizzle} from "drizzle-orm/d1";
-import { and, desc, eq, gt, lte, sql, or, notExists, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, lt, lte, sql, or, notExists, type SQL } from "drizzle-orm";
 import { rooms } from "../db/schema";
-import { ROOM_TYPES, isRoomKind, conflictMessage, LIFETIME, RECOVERY_WINDOW, invalidFields, invalidChannel, canRecover } from "../lib/rooms";
+import { ROOM_TYPES, isRoomKind, conflictMessage, LIFETIME, RECOVERY_WINDOW, invalidFields, invalidChannel, roomLists } from "../lib/rooms";
 import type {RoomKind} from "../lib/rooms";
 
 const baseHeaders = { "Cache-Control": "private, no-store, max-age=0", "Vary": "Cookie" };
+const capacity = sql<number>`case when ${rooms.kind} = 'match' then ${ROOM_TYPES.match.limit} else ${ROOM_TYPES.duel.limit} end`;
+const openSeat = lt(rooms.players,capacity);
 
 function viewer(req: Request) {
   // Never return a host identifier in the public room list.
@@ -37,15 +39,14 @@ export async function GET(req: Request, database:D1Database) {
       ...publicFields, mine: sql<number>`${rooms.host} = ${who.key}`,
     }).from(rooms).where(and(
       kind==="all" ? undefined : eq(rooms.kind,kind),
-      or(gt(rooms.expiresAt,start),
+      or(and(gt(rooms.expiresAt,start),openSeat),
         and(eq(rooms.host,who.key),gt(rooms.expiresAt,start-RECOVERY_WINDOW)))
     ))
       .orderBy(desc(rooms.heat), desc(rooms.createdAt), rooms.id);
     const now = Date.now();
     const result=rows.map(r=>({...r, mine:Boolean(r.mine)}));
     return Response.json({
-      rooms: result.filter(r=>r.expiresAt>now),
-      recent: result.filter(r=>canRecover(r,now)).sort((a,b)=>b.expiresAt-a.expiresAt),
+      ...roomLists(result,now),
       now, signedIn:who.signedIn
     }, {headers:who.headers});
   } catch {
@@ -113,8 +114,10 @@ export async function POST(req: Request, database:D1Database) {
     const active = and(eq(rooms.id,id), gt(rooms.expiresAt,now));
     if (action === "hit") {
       const [row] = await db.update(rooms).set({heat:sql`${rooms.heat} + 1`})
-        .where(active).returning({id:rooms.id,heat:rooms.heat,expiresAt:rooms.expiresAt});
-      return row ? reply(row) : failure("这个房间已结束，请选择其他房间",410);
+        .where(and(active,openSeat)).returning({id:rooms.id,heat:rooms.heat,expiresAt:rooms.expiresAt});
+      if(row) return reply(row);
+      const [existing] = await db.select({id:rooms.id}).from(rooms).where(active).limit(1);
+      return existing ? failure("房间已满员，请选择其他房间",409) : failure("这个房间已结束，请选择其他房间",410);
     }
     if (action !== "renew" && action !== "close" && action !== "players" && action !== "channel")
       return failure("暂不支持这个操作");
@@ -127,8 +130,7 @@ export async function POST(req: Request, database:D1Database) {
       if(typeof amount !== "number" || !Number.isInteger(amount) || amount===0 || Math.abs(amount)>=ROOM_TYPES.duel.limit)
         return failure("人数调整无效");
       // Updating in SQLite avoids losing simultaneous changes from multiple open tabs.
-      const limit=sql`case when ${rooms.kind} = 'match' then ${ROOM_TYPES.match.limit} else ${ROOM_TYPES.duel.limit} end`;
-      patch = {players:sql`min(${limit},max(1,${rooms.players} + ${amount}))`};
+      patch = {players:sql`min(${capacity},max(1,${rooms.players} + ${amount}))`};
     }
     if (action === "channel") {
       if (typeof input.yy !== "string") return failure("请检查 YY 频道号");

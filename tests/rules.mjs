@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { canRecover,clockLabel,examples,invalidFields,LIFETIME,ranked,RECOVERY_WINDOW,ROOM_TYPES,sameRoomCode } from "../lib/rooms.ts";
+import { canRecover,clockLabel,examples,invalidFields,LIFETIME,ranked,RECOVERY_WINDOW,ROOM_TYPES,sameRoomCode,hasSpace,roomLists } from "../lib/rooms.ts";
 const now=Date.now();
 assert.equal(clockLabel(LIFETIME),"05:00");
 assert.equal(clockLabel(1),"00:01");
@@ -18,7 +18,17 @@ assert.equal(ROOM_TYPES.duel.limit,10);
 assert.equal(sameRoomCode({kind:"match",code:"0368"},{kind:"duel",code:"0368"}),false);
 const parties=examples(now,"match");
 assert.ok(parties.length>1 && parties.every(r=>r.kind==="match" && /^[0-9]{4}$/.test(r.code) && r.players>0 && r.players<=5));
-assert.equal(ranked(parties,"players")[0].players,5);
+assert.equal(ranked(parties.filter(hasSpace),"players")[0].players,4);
+for(const kind of ["match","duel"]) {
+  const limit=ROOM_TYPES[kind].limit;
+  const full={...examples(now,kind)[0],players:limit,mine:true};
+  const guest={...full,mine:false};
+  const open={...guest,players:limit-1};
+  assert.deepEqual(roomLists([guest],now),{rooms:[],ownedFull:[],recent:[]});
+  assert.deepEqual(roomLists([full],now),{rooms:[],ownedFull:[full],recent:[]});
+  assert.deepEqual(roomLists([open],now),{rooms:[open],ownedFull:[],recent:[]});
+  assert.deepEqual(roomLists([full],full.expiresAt),{rooms:[],ownedFull:[],recent:[full]});
+}
 const sample=examples(now);
 assert.equal(sample.length,9);
 for(const mode of ["hot","players","new"]){

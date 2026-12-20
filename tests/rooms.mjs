@@ -25,6 +25,41 @@ function browser() {
 }
 const a=browser(), b=browser();
 await Promise.all([a(),b()]);
+async function assertHidden(room,limit) {
+  const same=r=>r.id===room.id;
+  const [owner,other,allMine,allGuest]=await Promise.all([
+    a(null,200,room.kind),b(null,200,room.kind),a(null,200,"all"),b(null,200,"all")
+  ]);
+  for(const state of [owner,other,allMine,allGuest]){
+    assert.ok(!state.rooms.some(same));
+    assert.ok(!state.recent.some(same));
+  }
+  for(const state of [other,allGuest]) assert.ok(!state.ownedFull.some(same));
+  for(const state of [owner,allMine]){
+    const full=state.ownedFull.find(same);
+    assert.equal(full.mine,true);
+    assert.equal(full.players,limit);
+    assert.equal(full.expiresAt,room.expiresAt);
+    assert.equal(full.heat,room.heat);
+    assert.ok(!("host" in full));
+  }
+  await b({action:"hit",id:room.id},409);
+  await b({action:"players",id:room.id,delta:-1},403);
+  await b({action:"create",code:room.code,kind:room.kind},409);
+}
+async function assertRelisted(room,players){
+  for(const user of [a,b]){
+    const state=await user(null,200,"all");
+    assert.ok(!state.ownedFull.some(r=>r.id===room.id));
+    const open=state.rooms.filter(r=>r.id===room.id);
+    assert.equal(open.length,1);
+    assert.equal(open[0].players,players);
+    assert.equal(open[0].expiresAt,room.expiresAt);
+    assert.equal(open[0].code,room.code);
+    assert.equal(open[0].heat,room.heat);
+    assert.equal(open[0].yy,room.yy);
+  }
+}
 const label = crypto.randomUUID().slice(0,7);
 const code = "00" + label;
 const create = (code, yy) => ({action:"create",code,yy});
@@ -54,8 +89,10 @@ await a(adjust(0.5),400);
 await a(adjust(1000),400);
 assert.equal((await a(adjust(-1))).room.players,1);
 await Promise.all(Array.from({length:12},()=>a(adjust(1))));
-assert.equal((await b()).rooms.find(r=>r.id===id).players,10);
+await assertHidden(first.room,10);
+assert.ok(!(await b()).rooms.some(r=>r.id===id));
 const changed=await a(adjust(-2));
+await assertRelisted(first.room,8);
 assert.equal(changed.room.players,8);
 assert.equal(changed.room.heat,0);
 assert.equal(changed.room.expiresAt, first.room.expiresAt);
@@ -137,7 +174,9 @@ const alter=(delta)=>({action:"players",id:party.id,delta});
 await b(alter(1),403);
 for (const delta of [-1, 1, 1, 1, 1, 1]) await a(alter(delta));
 assert.equal((await a(alter(1))).room.players,5);
+await assertHidden(party,5);
 assert.equal((await a(alter(-1))).room.players,4);
+await assertRelisted(party,4);
 await Promise.all(Array.from({length:12},()=>b({action:"hit",id:party.id})));
 const member=relevant(await matches(b))[0];
 assert.equal(member.heat,12);
@@ -145,11 +184,18 @@ assert.equal(member.players,4);
 assert.equal(member.mine,false);
 assert.equal(relevant(await b())[0].heat,0);
 assert.equal((await a({action:"players",id:duel.id,delta:9})).room.players,10);
+await assertHidden(duel,10);
+await assertRelisted(member,4);
 const voice=(await a({action:"channel",id:party.id,yy:"00986"})).room;
 assert.equal(voice.yy,"00986");
 assert.equal(voice.expiresAt,party.expiresAt);
+await a(alter(1));
+await assertHidden(voice,5);
 const extended=(await a({action:"renew",id:party.id})).room;
 assert.ok(extended.expiresAt>party.expiresAt);
+await assertHidden(extended,5);
+await a(alter(-1));
+await assertRelisted(extended,4);
 await a({action:"close",id:party.id});
 assert.ok((await matches(a)).recent.some(r=>r.id===party.id));
 assert.ok(!(await matches(b)).recent.some(r=>r.id===party.id));
@@ -169,7 +215,9 @@ assert.equal(resumed.heat,0);
 assert.equal(resumed.players,5);
 assert.equal(resumed.yy,"");
 assert.equal(resumed.expiresAt-resumed.createdAt,300000);
+await assertHidden(resumed,5);
 await a({action:"close",id:duel.id});
+console.log("Passed. Both lobbies hide full rooms, reserve codes and keep management private. Reducing the count restores the same listing without changes to time, YY or heat.");
 console.log("Passed. Four digits, shared digits across lobbies, separate heat and capacity, YY, renewal, private recovery and locked room type.");
 if (process.argv.includes("--expiry")) {
   const end = Math.max(renewed.room.expiresAt,resumed.expiresAt);
@@ -183,6 +231,9 @@ if (process.argv.includes("--expiry")) {
   assert.equal(returned.code,four);
   assert.equal(returned.kind,"match");
   assert.equal(returned.players,5);
+  await assertHidden(returned,5);
+  await a({action:"players",id:returned.id,delta:-1});
+  await assertRelisted(returned,4);
   await a({action:"close",id:returned.id});
   assert.ok(!(await a()).rooms.some(r=>r.id===id));
   await b({action:"hit",id},410);

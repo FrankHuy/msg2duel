@@ -6,7 +6,7 @@ export const ROOM_TYPES = {
 } as const;
 export type RoomKind = keyof typeof ROOM_TYPES;
 export const isRoomKind = (value:unknown):value is RoomKind => value==="duel" || value==="match";
-export const conflictMessage = (kind:RoomKind) => "这个"+ROOM_TYPES[kind].codeLabel+"已在大厅中，请勿重复发布";
+export const conflictMessage = (kind:RoomKind) => "已有有效房间使用这个"+ROOM_TYPES[kind].codeLabel+"，请勿重复发布";
 export const sameRoomCode = (a:Pick<Room,"kind"|"code">,b:Pick<Room,"kind"|"code">) =>
   a.kind===b.kind && a.code===b.code;
 export const CODE_LIMIT = 64;
@@ -31,7 +31,20 @@ export type Action =
  | {action: "players", id: string, delta: number}
  | {action: "channel", id: string, yy: string}
  | {action: "hit" | "renew" | "close", id: string};
-export type Snapshot = {now: number, signedIn: boolean, rooms: Room[], recent: Room[]};
+export type Snapshot = {now: number, signedIn: boolean, rooms: Room[], ownedFull: Room[], recent: Room[]};
+export const hasSpace = (room:Pick<Room,"players"|"kind">) => room.players < ROOM_TYPES[room.kind].limit;
+
+// A full room is still live. Keep it private to its owner until a spot opens.
+export function roomLists(records:Room[],now:number):Pick<Snapshot,"rooms"|"ownedFull"|"recent"> {
+  const rooms:Room[]=[], ownedFull:Room[]=[], recent:Room[]=[];
+  for(const room of records) {
+    if(room.expiresAt>now) {
+      if(hasSpace(room)) rooms.push(room);
+      else if(room.mine) ownedFull.push(room);
+    } else if(canRecover(room,now)) recent.push(room);
+  }
+  return {rooms,ownedFull,recent:recent.sort((a,b)=>b.expiresAt-a.expiresAt)};
+}
 export type Order = "hot" | "players" | "new";
 export const clockLabel = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
